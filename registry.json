@@ -1,0 +1,7 @@
+{
+  "name": "bingyi-liu 的 Songloft 插件源",
+  "includes": [],
+  "plugins": [
+    "https://raw.githubusercontent.com/bingyi-liu/songloft-plugin-lxmusic/main/plugin.json"
+  ]
+}

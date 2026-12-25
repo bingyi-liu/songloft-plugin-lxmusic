@@ -1,0 +1,20 @@
+{
+  "name": "songloft-plugin-lxmusic",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Songloft 融合版落雪音源：自定义音源管理 + 平台发现/搜索 + 音源猎手",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "dependencies": {
+    "buffer": "^6.0.3",
+    "crypto-js": "^4.2.0",
+    "he": "^1.2.0",
+    "pako": "^2.1.0"
+  }
+}

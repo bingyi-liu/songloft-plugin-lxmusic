@@ -1,0 +1,15 @@
+落雪音源（融合版）v1.0.0
+Copyright (C) 2026
+
+本项目整体按 GNU General Public License v3.0 or later 发布（见 LICENSE）。
+
+来源与许可声明：
+1. 音源猎手（LX Source Hunter）v1.4.22 —— 作者 zlyon
+   https://github.com/zlyon/lx-hunter (commit b5ca166)
+   License: GPL-3.0-or-later（已整合进本插件）
+
+2. 平台元数据 SDK 移植自 lx-music-mobile v1.9.4 —— 作者 lyswhut / bingyi-liu
+   https://github.com/bingyi-liu/lx-music-mobile (fork of lyswhut/lx-music-mobile)
+   License: Apache-2.0（见 LICENSES-Apache-2.0.txt）
+
+3. 运行时打包依赖：crypto-js (MIT)、buffer (MIT)、pako (MIT)、he (MIT)

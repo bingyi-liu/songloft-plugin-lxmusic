@@ -1,0 +1,19 @@
+{
+  "name": "落雪音源（融合版）",
+  "version": "1.0.0",
+  "description": "Songloft 融合版落雪音源：自定义音源运行时、平台搜索发现、音源爬取检测评分、定时任务自动更新与高分自动导入，支持播放/下载码率设置",
+  "author": "bingyi-liu",
+  "homepage": "https://github.com/bingyi-liu/songloft-plugin-lxmusic",
+  "license": "GPL-3.0-or-later",
+  "entryPath": "lxmusic",
+  "icon": "icon.svg",
+  "main": "main.js",
+  "minHostVersion": "2.6.0",
+  "permissions": [
+    "storage",
+    "jsenv",
+    "inter-plugin"
+  ],
+  "entryHash": "235170857d61f2a3bab9b22938bd7fda675f9f58ec17623d2e589a7eb8cb55d4",
+  "zipHash": "2c293e2181fd0dbf7daa541b1ecb68cb25f048493c74c096eee9f736b57f3db4"
+}
