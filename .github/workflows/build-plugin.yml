@@ -1,0 +1,120 @@
+name: Build Plugin Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: GitHub Release tag
+        required: true
+        default: v1.0.0
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build and package lxmusic plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build and test
+        run: |
+          npm test
+
+      - name: Package plugin zip and verify hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          node build.mjs
+          python3 - <<'PY'
+          import hashlib, json, pathlib, zipfile
+
+          root = pathlib.Path('.')
+          manifest_path = root / 'plugin.json'
+          manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+          main_path = manifest['main']
+          entry_hash = hashlib.sha256((root / main_path).read_bytes()).hexdigest()
+
+          payload = [
+              main_path,
+              'static/icon.svg',
+              'static/app.js',
+              'static/index.html',
+              'LICENSE',
+              'NOTICE',
+              'LICENSES-Apache-2.0.txt',
+          ]
+          canonical = hashlib.sha256()
+          for name in sorted(payload):
+              path = root / name
+              if not path.is_file():
+                  continue
+              content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+              canonical.update(f'{name}\n{content_hash}\n'.encode())
+
+          manifest['entryHash'] = entry_hash
+          manifest['zipHash'] = canonical.hexdigest()
+          manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+
+          out = root / 'dist' / f"{manifest['entryPath']}-fused-v{manifest['version']}.jsplugin.zip"
+          out.parent.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as archive:
+              archive.write(manifest_path, 'plugin.json')
+              for name in payload:
+                  if (root / name).is_file():
+                      archive.write(root / name, name)
+
+          # Verify the manifest hash contract expected by Songloft.
+          with zipfile.ZipFile(out) as archive:
+              names = archive.namelist()
+              assert manifest['main'] in names and 'static/index.html' in names
+              actual_entry = hashlib.sha256(archive.read(manifest['main'])).hexdigest()
+              actual_canonical = hashlib.sha256()
+              for name in sorted(n for n in names if n != 'plugin.json' and not n.endswith('/')):
+                  actual_canonical.update(f'{name}\n{hashlib.sha256(archive.read(name)).hexdigest()}\n'.encode())
+              assert actual_entry == manifest['entryHash'], 'entryHash mismatch'
+              assert actual_canonical.hexdigest() == manifest['zipHash'], 'zipHash mismatch'
+
+          print(f"entryHash={entry_hash}")
+          print(f"zipHash={manifest['zipHash']}")
+          print(f"package={out} ({out.stat().st_size} bytes)")
+          PY
+          (cd dist && sha256sum ./*.jsplugin.zip > SHA256SUMS.txt)
+          ls -lh dist/*.jsplugin.zip dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lxmusic-plugin
+          path: |
+            dist/*.jsplugin.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/*.jsplugin.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/*.jsplugin.zip dist/SHA256SUMS.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "落雪音源（融合版）$RELEASE_TAG" \
+              --notes "GitHub Actions 自动构建的落雪音源（融合版）插件安装包。"
+          fi
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,assets
