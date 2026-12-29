@@ -115,7 +115,7 @@ function bindEl(id, ev, fn) { var el = $(id); if (el) el[ev] = fn }
 var PLATS = ['wy', 'tx', 'kw', 'kg', 'mg']
 var PLAT_NAME = { wy: '网易', tx: 'QQ', kw: '酷我', kg: '酷狗', mg: '咪咕' }
 var state = {
-  view: 'library',
+  view: 'discover',
   sub: 'sources',
   sources: [],
   sourceTotal: 0,
@@ -662,7 +662,7 @@ function renderImported() {
     else if (r.enabled === false) tags += '<span class="lx-tag">已停用</span>'
     else tags += '<span class="lx-tag green">启用中</span>'
     if (r.tracked === false) tags += '<span class="lx-tag accent" title="该音源原本就在系统中（手动导入或历史已有），不是通过本插件导入流程添加的">系统已有</span>'
-    if (r.version) tags += '<span class="lx-tag">v' + esc(String(r.version).replace(/^v/i, '')) + '</span>'
+    if (r.version) tags += '<span class="lx-tag">v' + esc(String(r.version).replace(/^v/i, '').split(/[\s\\]/)[0].slice(0, 20)) + '</span>'
     var meta = []
     if (r.importedAt) meta.push('导入于 ' + esc(fmtTime(r.importedAt)))
     if (r.lxId) meta.push('系统 ID ' + esc(r.lxId))
@@ -1224,8 +1224,439 @@ onClick('btnExportCfg', function () {
   })
 })
 
+/* ---------- 发现页（搜歌曲 / 搜歌单） ---------- */
+var API_BASE = '/api/v1/jsplugin/lxmusic/api'
+function apiCore(path, opts) {
+  var w = withAuth(path, opts)
+  return fetch(API_BASE + w.path, w.opts).then(function (r) {
+    return r.text().then(function (t) {
+      var d = {}
+      try { d = JSON.parse(t) } catch (e) { d = { error: t } }
+      if (!r.ok) throw new Error(d.error || d.msg || ('HTTP ' + r.status))
+      return d
+    })
+  })
+}
+var DISC_PLATS = [
+  { id: 'all', name: '全部' }, { id: 'kw', name: '酷我' }, { id: 'wy', name: '网易云' },
+  { id: 'tx', name: 'QQ' }, { id: 'kg', name: '酷狗' }, { id: 'mg', name: '咪咕' }
+]
+var disc = {
+  mode: 'song', platform: 'all', results: [], selected: {}, page: 1, kw: '', hasMore: false, sort: 'default', raw: [],
+  detail: null, detailTracks: [], detailSelected: {}, pendingImport: [], defaultNewName: ''
+}
+function discPlatName(id) {
+  for (var i = 0; i < DISC_PLATS.length; i++) if (DISC_PLATS[i].id === id) return DISC_PLATS[i].name
+  return id || ''
+}
+function discStatus(msg, isError) {
+  var el = $('discStatus')
+  if (!el) return
+  el.textContent = msg || ''
+  el.className = 'lx-disc-status' + (msg ? ' show' : '') + (isError ? ' error' : '')
+}
+function discRenderChips() {
+  var plats = DISC_PLATS
+  $('discChips').innerHTML = plats.map(function (p) {
+    return '<button type="button" class="lx-disc-chip' + (disc.platform === p.id ? ' active' : '') + '" data-plat="' + p.id + '">' + p.name + '</button>'
+  }).join('')
+  var chips = $('discChips').querySelectorAll('.lx-disc-chip')
+  for (var i = 0; i < chips.length; i++) {
+    chips[i].onclick = function () { disc.platform = this.getAttribute('data-plat'); discRenderChips() }
+  }
+}
+function discSetMode(mode) {
+  disc.mode = mode
+  ;['Song', 'Artist', 'List'].forEach(function (k) {
+    var el = $('discMode' + k), on = mode === k.toLowerCase()
+    if (el) { el.classList.toggle('active', on); el.setAttribute('aria-selected', on ? 'true' : 'false') }
+  })
+  $('discHint').textContent = mode === 'song'
+    ? '搜歌曲可直接播放或加入歌单；勾选多首可批量加入。'
+    : mode === 'artist'
+      ? '输入歌手名，列出该歌手的歌曲，可播放或批量加入歌单。'
+      : '搜歌单点开可看曲目，整单或勾选导入到你的歌单。'
+  disc.sort = 'default'
+  discRenderChips()
+  discRenderSort()
+}
+function discCover(item, idx) {
+  var url = item.img || item.cover_url || item.cover || ''
+  var tag = idx != null ? ' data-cover-idx="' + idx + '"' : ''
+  if (!url) return '<span class="lx-disc-cover"' + tag + '></span>'
+  return '<img class="lx-disc-cover"' + tag + ' src="' + esc(url) + '" alt="" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">'
+}
+function discFillCovers(platform) {
+  // 弹窗清单渲染后，无封面曲目串行分批补封面（每批 24），关闭弹窗即停
+  var tracks = disc.detailTracks || []
+  var missing = []
+  tracks.forEach(function (t, i) { if (!t.img) missing.push(i) })
+  var pos = 0
+  var next = function () {
+    if (pos >= missing.length || $('discDetail').hidden || disc.detailTracks !== tracks) return
+    var batch = missing.slice(pos, pos + 24); pos += 24
+    apiCore('/covers', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: platform, items: batch.map(function (i) { var t = tracks[i]; return { name: t.name || t.title || '', singer: t.singer || t.artist || '', songmid: t.songmid || '', albumId: t.albumId || '', hash: t.hash || '' } }) })
+    }).then(function (d) {
+      var imgs = (d.data && d.data.imgs) || []
+      batch.forEach(function (idx, k) {
+        if (!imgs[k]) return
+        tracks[idx].img = imgs[k]
+        var el = $('discDetailList').querySelector('[data-cover-idx="' + idx + '"]')
+        if (el) {
+          var img = document.createElement('img')
+          img.className = 'lx-disc-cover'; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.src = imgs[k]
+          img.setAttribute('data-cover-idx', idx)
+          el.replaceWith(img)
+        }
+      })
+      next()
+    }).catch(function () { next() })
+  }
+  next()
+}
+function discDuration(item) {
+  if (item.interval) return item.interval
+  var s = Math.round(Number(item.duration) || 0)
+  if (!s) return ''
+  return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2)
+}
+var DISC_SORTS = {
+  song: [['default', '默认（相关度）'], ['name', '按名称'], ['singer', '按歌手'], ['duration', '按时长']],
+  artist: [['default', '默认（相关度）'], ['name', '按名称'], ['duration', '按时长']],
+  list: [['default', '默认（相关度）'], ['hot', '按热度（播放量）'], ['total', '按曲目数'], ['name', '按名称']]
+}
+function discRenderSort() {
+  var sel = $('discSort')
+  if (!sel) return
+  sel.innerHTML = DISC_SORTS[disc.mode].map(function (o) {
+    return '<option value="' + o[0] + '"' + (disc.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'
+  }).join('')
+}
+function discPlayCount(v) {
+  var n = parseFloat(String(v || '').replace(/[^0-9.]/g, '')) || 0
+  if (/亿/.test(v)) return n * 1e8
+  if (/万/.test(v)) return n * 1e4
+  return n
+}
+function discApplySort() {
+  var list = disc.raw.slice()
+  var byName = function (x, y) { return String(x.name || x.title || '').localeCompare(String(y.name || y.title || ''), 'zh') }
+  if (disc.sort === 'name') list.sort(byName)
+  else if (disc.sort === 'singer') list.sort(function (x, y) { return String(x.singer || '').localeCompare(String(y.singer || ''), 'zh') || byName(x, y) })
+  else if (disc.sort === 'duration') list.sort(function (x, y) { return (Number(x.duration) || 0) - (Number(y.duration) || 0) })
+  else if (disc.sort === 'hot') list.sort(function (x, y) { return discPlayCount(y.play_count) - discPlayCount(x.play_count) })
+  else if (disc.sort === 'total') list.sort(function (x, y) { return (Number(y.total) || 0) - (Number(x.total) || 0) })
+  disc.results = list
+  disc.selected = {}
+  disc._sorting = true
+  if (disc.mode === 'list') discRenderLists(); else discRenderSongs()
+  disc._sorting = false
+}
+function discRenderPager() {
+  var info = $('discPageInfo')
+  if (info) info.textContent = '第 ' + disc.page + ' 页'
+  var prev = $('discBtnPrev'), next = $('discBtnNext')
+  if (prev) prev.disabled = disc.page <= 1
+  if (next) next.disabled = !disc.hasMore
+}
+function discRenderSongs() {
+  if (!disc._sorting) disc.raw = disc.results.slice()
+  var html = disc.results.map(function (item, idx) {
+    var meta = [item.singer || item.artist || '', item.albumName || item.album || '', discDuration(item)].filter(Boolean).join(' · ')
+    return '<div class="lx-disc-row">' +
+      '<label class="lx-check-wrap"><input type="checkbox" data-disc-check="' + idx + '"' + (disc.selected[idx] ? ' checked' : '') + ' aria-label="选择"></label>' +
+      discCover(item) +
+      '<div class="lx-disc-main"><div class="lx-disc-title">' + esc(item.name || item.title || '') + '</div>' +
+      '<div class="lx-disc-meta">' + esc(meta) + '</div></div>' +
+      '<span class="lx-tag">' + esc(discPlatName(item.source)) + '</span>' +
+      '<button type="button" class="lx-btn lx-btn-tonal lx-btn-small" data-disc-play="' + idx + '">播放</button>' +
+      '<button type="button" class="lx-btn lx-btn-ghost lx-btn-small" data-disc-add="' + idx + '">加入</button>' +
+      '</div>'
+  }).join('')
+  $('discResults').innerHTML = html || '<div class="lx-empty"><strong>没有找到歌曲</strong>换个关键词或平台试试</div>'
+  $('discBar').classList.toggle('show', disc.results.length > 0)
+  $('discBtnBatch').hidden = false
+  $('discBtnSelectAll').hidden = false
+  $('discBtnBatch').textContent = '批量加入歌单'
+  discRenderPager()
+  discBindSongRows($('discResults'), disc.results, disc.selected, 'disc')
+}
+function discFmtPlayCount(v) {
+  var n = discPlayCount(v)
+  if (!n) return ''
+  if (n >= 1e8) return (n / 1e8).toFixed(1).replace(/\.0$/, '') + '亿次'
+  if (n >= 1e4) return (n / 1e4).toFixed(1).replace(/\.0$/, '') + '万次'
+  return Math.round(n) + '次'
+}
+function discRenderLists() {
+  if (!disc._sorting) disc.raw = disc.results.slice()
+  var html = disc.results.map(function (item, idx) {
+    var meta = [item.total ? item.total + ' 首' : '', item.play_count ? '播放 ' + discFmtPlayCount(item.play_count) : '', item.author || ''].filter(Boolean).join(' · ')
+    return '<div class="lx-disc-row"><label class="lx-check-wrap"><input type="checkbox" data-disc-check="' + idx + '"' + (disc.selected[idx] ? ' checked' : '') + ' aria-label="选择歌单"></label>' + discCover(item) +
+      '<div class="lx-disc-main"><div class="lx-disc-title">' + esc(item.name || '') + '</div>' +
+      '<div class="lx-disc-meta">' + esc(meta) + '</div></div>' +
+      '<span class="lx-tag">' + esc(discPlatName(item.source || disc.platform)) + '</span>' +
+      '<button type="button" class="lx-btn lx-btn-tonal lx-btn-small" data-disc-open="' + idx + '">查看</button></div>'
+  }).join('')
+  $('discResults').innerHTML = html || '<div class="lx-empty"><strong>没有找到歌单</strong>换个关键词或平台试试</div>'
+  $('discBar').classList.toggle('show', disc.results.length > 0)
+  $('discBtnBatch').hidden = false
+  $('discBtnSelectAll').hidden = false
+  $('discBtnBatch').textContent = '批量导入歌单'
+  discRenderPager()
+  var checks = $('discResults').querySelectorAll('[data-disc-check]')
+  for (var c = 0; c < checks.length; c++) {
+    checks[c].onchange = function () {
+      var idx = this.getAttribute('data-disc-check')
+      if (this.checked) disc.selected[idx] = true; else delete disc.selected[idx]
+    }
+  }
+  var btns = $('discResults').querySelectorAll('[data-disc-open]')
+  for (var i = 0; i < btns.length; i++) {
+    btns[i].onclick = guard(function () { return discOpenDetail(disc.results[Number(this.getAttribute('data-disc-open'))]) })
+  }
+}
+function discBindSongRows(container, items, selected, prefix) {
+  var checks = container.querySelectorAll('[data-' + prefix + '-check]')
+  for (var i = 0; i < checks.length; i++) {
+    checks[i].onchange = function () {
+      var idx = this.getAttribute('data-' + prefix + '-check')
+      if (this.checked) selected[idx] = true; else delete selected[idx]
+    }
+  }
+  var plays = container.querySelectorAll('[data-' + prefix + '-play]')
+  for (var j = 0; j < plays.length; j++) {
+    plays[j].onclick = guard(function () { return discPlay(items[Number(this.getAttribute('data-' + prefix + '-play'))]) })
+  }
+  var adds = container.querySelectorAll('[data-' + prefix + '-add]')
+  for (var k = 0; k < adds.length; k++) {
+    adds[k].onclick = guard(function () { return discOpenImport([items[Number(this.getAttribute('data-' + prefix + '-add'))]], '') })
+  }
+}
+function discSearch(page) {
+  var kw = page ? disc.kw : ($('discKw').value || '').trim()
+  disc.page = page || 1
+  if (!page) disc.kw = kw
+  if (!kw) { discStatus('先输入关键词', true); return Promise.resolve() }
+  disc.selected = {}
+  $('discDetail').hidden = true
+  discStatus('搜索中…')
+  $('discBtnSearch').disabled = true
+  var done = function () { $('discBtnSearch').disabled = false }
+  var fail = function (e) { done(); discStatus('搜索失败：' + (e.message || e) + '（点搜索重试）', true) }
+  if (disc.mode === 'list') {
+    return apiCore('/songlist/search?source_id=' + encodeURIComponent(disc.platform) + '&keyword=' + encodeURIComponent(kw) + '&page=' + disc.page)
+      .then(function (d) {
+        done()
+        var list = (d.data && d.data.list) || []
+        disc.hasMore = list.length >= 20
+        disc.results = list
+        discStatus(disc.results.length ? '找到 ' + disc.results.length + ' 个歌单' : '')
+        discRenderLists()
+      }).catch(fail)
+  }
+  if (disc.platform === 'all') {
+    return apiCore('/search', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keyword: kw, page_size: 20 })
+    }).then(function (d) {
+      done()
+      disc.results = (d.results || []).map(function (r) {
+        var sd = r.source_data || {}
+        var item = Object.assign({}, sd.songInfo || {})
+        item.name = r.title; item.singer = r.artist; item.albumName = r.album
+        item.duration = r.duration; item.img = r.cover_url; item.source = sd.platform || item.source
+        item._sourceData = sd
+        return item
+      })
+      disc.hasMore = false
+      if (disc.mode === 'artist') disc.results = disc.results.filter(function (r) { return (r.singer || '').indexOf(kw) >= 0 })
+      discStatus(disc.results.length ? (disc.mode === 'artist' ? '歌手「' + kw + '」共 ' + disc.results.length + ' 首' : '找到 ' + disc.results.length + ' 首') : '')
+      discRenderSongs()
+    }).catch(fail)
+  }
+  return apiCore('/search', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ keyword: kw, source_id: disc.platform, type: 'music', page: disc.page })
+  }).then(function (d) {
+    done()
+    var list2 = (d.data && d.data.list) || []
+    disc.hasMore = list2.length >= 20
+    disc.results = list2
+    if (disc.mode === 'artist') disc.results = disc.results.filter(function (r) { return (r.singer || '').indexOf(kw) >= 0 })
+    discStatus(disc.results.length ? (disc.mode === 'artist' ? '歌手「' + kw + '」共 ' + disc.results.length + ' 首' : '找到 ' + disc.results.length + ' 首') : '')
+    discRenderSongs()
+  }).catch(fail)
+}
+function discPlay(item) {
+  if (!item) return Promise.resolve()
+  var sd = item._sourceData || { platform: item.source, quality: '320k', songInfo: item }
+  discStatus('取链中…')
+  return apiCore('/music/url', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ source_data: sd, purpose: 'play' })
+  }).then(function (d) {
+    if (!d.url) throw new Error('没有拿到播放链接')
+    var audio = $('discAudio')
+    audio.src = d.url
+    return audio.play().then(function () {
+      discStatus('')
+      $('discNowText').textContent = '正在播放：' + (item.name || item.title || '') + (item.singer ? ' - ' + item.singer : '')
+      $('discNow').classList.add('show')
+    })
+  }).catch(function (e) { discStatus('播放失败：' + (e.message || e), true) })
+}
+function discOpenDetail(item) {
+  if (!item) return Promise.resolve()
+  var platform = item.source || disc.platform
+  // 立刻弹蒙板显示加载中，加载完在蒙板内切换成清单
+  $('discDetailTitle').textContent = item.name || '歌单'
+  $('discDetailMeta').textContent = [item.author || '', discPlatName(platform)].filter(Boolean).join(' · ')
+  $('discDetailList').innerHTML = '<div class="lx-empty">加载歌单曲目…</div>'
+  $('discDetail').hidden = false
+  return apiCore('/songlist/detail?source_id=' + encodeURIComponent(platform) + '&id=' + encodeURIComponent(item.id) + '&page=1')
+    .then(function (d) {
+      var data = d.data || {}
+      disc.detail = item
+      disc.detailTracks = data.list || []
+      disc.detailSelected = {}
+      var info = data.info || {}
+      $('discDetailTitle').textContent = info.name || item.name || '歌单'
+      $('discDetailMeta').textContent = [disc.detailTracks.length + ' 首', info.author || item.author || '', discPlatName(platform)].filter(Boolean).join(' · ')
+      $('discDetailList').innerHTML = disc.detailTracks.map(function (track, idx) {
+        var meta = [track.singer || track.artist || '', track.albumName || track.album || '', discDuration(track)].filter(Boolean).join(' · ')
+        return '<div class="lx-disc-row">' +
+          '<label class="lx-check-wrap"><input type="checkbox" data-detail-check="' + idx + '" aria-label="选择"></label>' +
+          discCover(track, idx) +
+          '<div class="lx-disc-main"><div class="lx-disc-title">' + esc(track.name || track.title || '') + '</div>' +
+          '<div class="lx-disc-meta">' + esc(meta) + '</div></div>' +
+          '<button type="button" class="lx-btn lx-btn-tonal lx-btn-small" data-detail-play="' + idx + '">播放</button>' +
+          '<button type="button" class="lx-btn lx-btn-ghost lx-btn-small" data-detail-add="' + idx + '">加入</button></div>'
+      }).join('') || '<div class="lx-empty">这个歌单没有曲目</div>'
+      discBindSongRows($('discDetailList'), disc.detailTracks, disc.detailSelected, 'detail')
+      $('discDetail').hidden = false
+      discFillCovers(platform)
+    }).catch(function (e) { $('discDetailList').innerHTML = '<div class="lx-empty">歌单加载失败：' + esc(e.message || e) + '</div>' })
+}
+function discOpenImport(songs, defaultNewName) {
+  if (!songs || !songs.length) { toast('先选择要导入的歌曲'); return Promise.resolve() }
+  disc.pendingImport = songs
+  disc.defaultNewName = defaultNewName || ''
+  $('discImportMeta').textContent = '共 ' + songs.length + ' 首，重复歌曲会自动跳过。'
+  $('discImportNewName').value = disc.defaultNewName
+  return apiCore('/playlists').then(function (d) {
+    var list = d.data || []
+    var opts = list.map(function (p) {
+      return '<option value="' + p.id + '">' + esc(p.name) + '（' + (p.song_count || 0) + ' 首）</option>'
+    }).join('')
+    opts += '<option value="__new__">＋ 新建歌单</option>'
+    $('discImportPlaylist').innerHTML = opts
+    $('discImportPlaylist').value = disc.defaultNewName || !list.length ? '__new__' : String(list[0].id)
+    discImportToggleNew()
+    $('discImportModal').hidden = false
+  }).catch(function (e) { toast('歌单列表加载失败：' + (e.message || e)) })
+}
+function discImportToggleNew() {
+  $('discImportNewRow').hidden = $('discImportPlaylist').value !== '__new__'
+}
+function discConfirmImport() {
+  var sel = $('discImportPlaylist').value
+  var body = { songs: disc.pendingImport.map(function (item) { var c = Object.assign({}, item); delete c._sourceData; return c }) }
+  if (sel === '__new__') {
+    var name = ($('discImportNewName').value || '').trim()
+    if (!name) { toast('填一下新歌单名称'); return Promise.resolve() }
+    body.new_playlist_name = name
+  } else {
+    body.playlist_id = Number(sel)
+  }
+  $('discImportConfirm').disabled = true
+  return apiCore('/songs/import', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  }).then(function (d) {
+    var r = d.data || {}
+    $('discImportModal').hidden = true
+    toast('导入完成：成功 ' + (r.success || 0) + '，跳过重复 ' + (r.skipped || 0) + '，失败 ' + (r.failed || 0))
+  }).catch(function (e) {
+    toast('导入失败：' + (e.message || e))
+  }).then(function () { $('discImportConfirm').disabled = false })
+}
+function bindDiscover() {
+  discRenderChips()
+  discRenderSort()
+  bindEl('discSort', 'onchange', function () { disc.sort = this.value; discApplySort() })
+  onClick('discModeSong', function () { discSetMode('song') })
+  onClick('discModeArtist', function () { discSetMode('artist') })
+  onClick('discModeList', function () { discSetMode('list') })
+  onClick('discBtnSearch', function () { return discSearch(0) })
+  onClick('discBtnPrev', function () { return discSearch(Math.max(1, disc.page - 1)) })
+  onClick('discBtnNext', function () { return discSearch(disc.page + 1) })
+  bindEl('discKw', 'onkeydown', function (e) { if (e.key === 'Enter') guard(function () { return discSearch(0) })() })
+  onClick('discBtnStop', function () {
+    var audio = $('discAudio'); audio.pause(); audio.removeAttribute('src')
+    $('discNow').classList.remove('show')
+  })
+  onClick('discBtnSelectAll', function () {
+    var all = disc.results.length && Object.keys(disc.selected).length >= disc.results.length
+    disc.selected = {}
+    if (!all) disc.results.forEach(function (_, i) { disc.selected[i] = true })
+    $('discBtnSelectAll').textContent = all ? '全选' : '取消全选'
+    if (disc.mode === 'list') discRenderLists(); else discRenderSongs()
+  })
+  onClick('discBtnDetailSelectAll', function () {
+    var all = disc.detailTracks.length && Object.keys(disc.detailSelected).length >= disc.detailTracks.length
+    disc.detailSelected = {}
+    if (!all) disc.detailTracks.forEach(function (_, i) { disc.detailSelected[i] = true })
+    $('discBtnDetailSelectAll').textContent = all ? '全选' : '取消全选'
+    var checks = $('discDetailList').querySelectorAll('[data-detail-check]')
+    for (var i = 0; i < checks.length; i++) checks[i].checked = !all
+  })
+  onClick('discBtnBatch', function () {
+    var picked = Object.keys(disc.selected).map(function (i) { return disc.results[Number(i)] }).filter(Boolean)
+    if (disc.mode !== 'list') return discOpenImport(picked, '')
+    if (!picked.length) { toast('先勾选要导入的歌单'); return Promise.resolve() }
+    discStatus('批量导入 ' + picked.length + ' 个歌单中…')
+    var chain = Promise.resolve(), ok = 0, fail = 0
+    picked.forEach(function (pl) {
+      chain = chain.then(function () {
+        var platform = pl.source || disc.platform
+        return apiCore('/songlist/detail?source_id=' + encodeURIComponent(platform) + '&id=' + encodeURIComponent(pl.id) + '&page=1')
+          .then(function (d) {
+            var tracks = (d.data && d.data.list) || []
+            if (!tracks.length) { fail++; return }
+            return apiCore('/songs/import', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ songs: tracks, new_playlist_name: pl.name || '导入歌单' })
+            }).then(function () { ok++ })
+          }).catch(function () { fail++ })
+      })
+    })
+    return chain.then(function () {
+      discStatus('')
+      toast('批量导入完成：成功 ' + ok + ' 个歌单，失败 ' + fail + ' 个')
+    })
+  })
+  onClick('discBtnBack', function () { $('discDetail').hidden = true })
+  onClick('discDetailBackdrop', function () { $('discDetail').hidden = true })
+  onClick('discBtnImportAll', function () {
+    return discOpenImport(disc.detailTracks, disc.detail ? (disc.detail.name || '') : '')
+  })
+  onClick('discBtnImportSel', function () {
+    var songs = Object.keys(disc.detailSelected).map(function (i) { return disc.detailTracks[Number(i)] }).filter(Boolean)
+    return discOpenImport(songs, disc.detail ? (disc.detail.name || '') : '')
+  })
+  bindEl('discImportPlaylist', 'onchange', discImportToggleNew)
+  onClick('discImportConfirm', discConfirmImport)
+  var close = function () { $('discImportModal').hidden = true }
+  onClick('discImportClose', close)
+  onClick('discImportCancel', close)
+  onClick('discImportBackdrop', close)
+}
+
 /* ---------- 启动 ---------- */
 bindNav()
+bindDiscover()
 bindSourceListEvents()
 bindEl('q', 'oninput', debounce(function () { refreshSources(true) }, 300))
 bindEl('filter', 'onchange', function () { refreshSources(true) })

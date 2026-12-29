@@ -68,7 +68,7 @@ const sdkOut = await build({
 const sdkCode = sdkOut.outputFiles[0].text + '\nglobalThis.__lxSdk = __lxSdk;\n'
 const hunter = fs.readFileSync(path.join(src, 'hunter.js'), 'utf8')
 const core = fs.readFileSync(path.join(src, 'core.js'), 'utf8')
-const banner = `/* 落雪音源（融合版）v1.0.0 — GPL-3.0-or-later
+const banner = `/* 落雪音源（融合版）v1.0.1 — GPL-3.0-or-later
  * 音源猎手部分基于 zlyon/lx-hunter v1.4.22 (GPL-3.0-or-later)
  * 平台元数据部分移植自 bingyi-liu/lx-music-mobile (Apache-2.0)
  */\n`

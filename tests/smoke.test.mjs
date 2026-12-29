@@ -56,6 +56,7 @@ test('fused plugin: import custom source, resolve URL with quality/purpose, list
   globalThis.fetch = async (url, opts) => {
     const u = String(url)
     if (sources.has(u)) return new Response(sources.get(u), { status: 200, headers: { 'content-length': String(sources.get(u).length) } })
+    if (u.startsWith('https://audio.test/')) return new Response(new Uint8Array([0xff, 0xfb]), { status: 206, headers: { 'content-type': 'audio/mpeg' } })
     requests.push(u)
     return new Response('{}', { status: 500 })
   }

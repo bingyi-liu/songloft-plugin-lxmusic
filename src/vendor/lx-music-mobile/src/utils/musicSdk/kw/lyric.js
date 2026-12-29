@@ -225,8 +225,7 @@ export default {
   //   })
   //   return requestObj
   // },
-  getLyric(musicInfo, isGetLyricx = true) {
-    // this.getLyric2(musicInfo)
+  getLyricLegacy(musicInfo, isGetLyricx = true) {
     const requestObj = httpFetch(`http://mlyric.kuwo.cn/mobi.s?f=web&type=lyric&lrcx=${isGetLyricx ? 1 : 0}&rid=${musicInfo.songmid}&encode=utf8`, {
       cache: false,
       binary: true,
@@ -260,6 +259,38 @@ export default {
       // console.log('kw', lrcInfo)
       return lrcInfo
     })
+    return requestObj
+  },
+  getLyric(musicInfo, isGetLyricx = true) {
+    // 酷我新歌词接口（旧 m.kuwo.cn/newh5 接口大面积返回 301「音乐查询失败」）：
+    // 返回 data.lrclist = [{ time: 秒, lineLyric }]，无 songinfo。
+    const requestObj = httpFetch(`https://kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=${musicInfo.songmid}`)
+    requestObj.promise = requestObj.promise.then(({ statusCode, body }) => {
+      const lrclist = body && body.data && body.data.lrclist
+      if (statusCode != 200 || !lrclist || !lrclist.length) return Promise.reject(new Error('Get lyric failed'))
+      const arr = lrclist.map(l => {
+        const t = parseFloat(l.time) || 0
+        const m = parseInt(t / 60)
+        const sec = (t % 60).toFixed(2)
+        return {
+          time: (m < 10 ? '0' + m : m) + ':' + (sec < 10 ? '0' + sec : sec),
+          text: l.lineLyric || '',
+        }
+      })
+      let lrcInfo
+      try {
+        const sorted = this.sortLrcArr(arr)
+        lrcInfo = {
+          lyric: decodeName(this.transformLrc([], sorted.lrc)),
+          tlyric: sorted.lrcT.length ? decodeName(this.transformLrc([], sorted.lrcT)) : '',
+          lxlyric: '',
+        }
+      } catch {
+        return Promise.reject(new Error('Get lyric failed'))
+      }
+      if (!existTimeExp.test(lrcInfo.lyric)) return Promise.reject(new Error('Get lyric failed'))
+      return lrcInfo
+    }).catch(() => this.getLyricLegacy(musicInfo, isGetLyricx).promise)
     return requestObj
   },
 }
