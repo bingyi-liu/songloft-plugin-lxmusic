@@ -3,7 +3,7 @@
 > 将 **lx-music-mobile 音源运行时** 与 **音源猎手** 融合为一个 Songloft JS 插件：多平台搜索/发现、播放取链、歌词提供者、音源自动爬取检测/评分、定时更新与高分组自动导入。
 
 <p>
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.0-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.1-blue">
   <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue">
   <img alt="host" src="https://img.shields.io/badge/Songloft-%E2%89%A5%202.6.0-green">
 </p>
@@ -18,14 +18,22 @@
 | **定时任务** | **设置** |
 | ![定时任务](docs/screenshot-schedule.png) | ![设置](docs/screenshot-settings.png) |
 
-界面为移动端优先设计：顶部固定三按钮导航（音源管理 / 定时任务 / 设置）、玻璃卡片、44px 触控目标；桌面端同样可用。
+界面为移动端优先设计：顶部固定四按钮导航（发现 / 音源管理 / 定时任务 / 设置）、玻璃卡片、44px 触控目标；桌面端同样可用。
 
 ## 功能
+
+### 发现（搜歌曲 / 按歌手搜歌 / 搜歌单）
+- 「发现」页提供明确入口：顶部切换**搜歌曲 / 按歌手搜歌 / 搜歌单**，可选平台（均含「全部」聚合）。「按歌手搜歌」以歌手名为关键词搜歌并按歌手字段过滤，并非独立歌手接口。
+
+![发现页](docs/screenshot-discover.png)
+
+![歌单详情弹窗](docs/screenshot-playlist-modal.png)
+- 搜歌曲可直接播放、单首/多选批量加入歌单；搜歌单可查看曲目，整单或勾选导入到已有歌单或新建歌单，重复歌曲自动跳过并报告成功/跳过/失败数。
 
 ### 音源管理与发现
 - 支持 QQ / 网易云 / 酷狗 / 酷我 / 咪咕 平台的搜索、歌单、排行榜、歌曲详情与歌词接口。
 - 宿主插件 API 位于 `/api/v1/jsplugin/lxmusic/api/*`：
-  `/search`、`/search/topone`、`/hotsearch`、`/songlist/{tags,sorts,list,search,detail}`、`/leaderboard/{boards,list}`、`/music/url`、`/lyric-search` 等。
+  `/search`、`/search/topone`、`/hotsearch`、`/songlist/{tags,sorts,list,search,detail}`、`/leaderboard/{boards,list}`、`/music/url`、`/lyric-search`、`/songs/import`、`/playlists`、`/direct/lyric` 等。
 - 支持一键启用/停用、自定义导入音源脚本、编辑、删除与导出 JSON 备份。
 
 ### 播放取链与自动换源
@@ -70,10 +78,10 @@ https://raw.githubusercontent.com/bingyi-liu/songloft-plugin-lxmusic/main/regist
 
 ### 方式二：手动上传
 
-从本仓库的 `dist/` 下载 `lxmusic-fused-v1.0.0.jsplugin.zip`（或在 GitHub Releases 下载），在 Songloft 插件管理页上传并启用。
+从本仓库的 `dist/` 下载 `lxmusic-fused-v1.0.1.jsplugin.zip`（或在 GitHub Releases 下载），在 Songloft 插件管理页上传并启用。
 
 - 宿主要求：Songloft ≥ 2.6.0
-- 权限：`storage`、`jsenv`、`inter-plugin`
+- 权限：`storage`、`jsenv`、`inter-plugin`、`songs.write`、`playlists.read`、`playlists.write`（后三项用于发现页导入歌曲到歌单）
 - 需要宿主已安装并启用落雪音源插件；智能音箱投放配合 `songloft-plugin-miot-lite` 使用。
 
 ## 开发与构建
