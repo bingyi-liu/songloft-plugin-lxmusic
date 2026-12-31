@@ -78,7 +78,7 @@ https://raw.githubusercontent.com/bingyi-liu/songloft-plugin-lxmusic/main/regist
 
 ### 方式二：手动上传
 
-从 GitHub Releases 下载 ，在 Songloft 插件管理页上传并启用。
+从 GitHub Releases 下载 `lxmusic-fused-v1.0.1.jsplugin.zip`，在 Songloft 插件管理页上传并启用。
 
 - 宿主要求：Songloft ≥ 2.6.0
 - 权限：`storage`、`jsenv`、`inter-plugin`、`songs.write`、`playlists.read`、`playlists.write`（后三项用于发现页导入歌曲到歌单）
