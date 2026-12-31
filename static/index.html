@@ -55,7 +55,7 @@
   .lx-app a.lx-btn:hover, .lx-app a.lx-icon-btn:hover { text-decoration: none; }
   .lx-app :focus-visible { outline: 2px solid var(--lx-accent); outline-offset: 2px; }
 
-  /* ===== 顶部：居中品牌 + 三个主菜单按钮（不占用左上角，避开宿主菜单） ===== */
+  /* ===== 顶部：居中品牌 + 四个主菜单按钮（不占用左上角，避开宿主菜单） ===== */
   .lx-header {
     position: sticky; top: 0; z-index: 40;
     background: var(--lx-bg);
@@ -76,7 +76,7 @@
   }
   .lx-brand-sub { font-size: 11px; color: var(--lx-muted); line-height: 1.3; margin-top: 1px; }
   .lx-nav {
-    width: 100%; max-width: 520px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    width: 100%; max-width: 640px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
     padding: 4px; border-radius: 16px; background: var(--lx-surface-2);
   }
   .lx-nav-btn {
@@ -209,7 +209,8 @@
     flex: 1; min-width: 180px; display: flex; align-items: center; gap: 7px; background: var(--lx-surface-1);
     border: 1px solid var(--lx-border); border-radius: 999px; padding: 0 12px; min-height: 38px;
   }
-  .lx-search:focus-within { border-color: var(--lx-accent); }
+  .lx-search:focus-within { border-color: var(--lx-accent); box-shadow: inset 0 0 0 1px var(--lx-accent); }
+  .lx-app .lx-search input:focus, .lx-app .lx-search input:focus-visible { outline: none; }
   .lx-search svg { width: 15px; height: 15px; color: var(--lx-muted); flex-shrink: 0; }
   .lx-search input {
     flex: 1; border: none; background: transparent; color: var(--lx-text); min-width: 0; min-height: 36px;
@@ -257,7 +258,9 @@
   .lx-source-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .lx-source-name { font-size: 14px; font-weight: 650; color: var(--lx-text); line-height: 1.4; word-break: break-word; }
   .lx-source-meta { display: flex; align-items: center; gap: 3px 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--lx-muted); margin-top: 3px; }
-  .lx-source-meta span { display: inline-block; }
+  .lx-source-meta span { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lx-imported-main { flex: 1; min-width: 0; }
+  .lx-source-title { overflow: hidden; }
   .lx-source-meta .sep { opacity: .45; }
   .lx-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--lx-outline); margin-right: 4px; flex-shrink: 0; }
   .lx-dot.ok { background: var(--lx-success); }
@@ -369,6 +372,42 @@
   .lx-export-row { margin-top: 8px; }
   .lx-export-row textarea { width: 100%; height: 130px; border-radius: 10px; border: 1px solid var(--lx-border); background: var(--lx-surface-1); color: var(--lx-text); padding: 8px; font: 11.5px/1.55 ui-monospace, Consolas, monospace; }
 
+  /* ===== 发现页 ===== */
+  .lx-disc-seg { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--lx-surface-2); margin-bottom: 12px; }
+  .lx-disc-seg-btn { min-height: 44px; border: none; border-radius: 10px; background: transparent; color: var(--lx-muted); font-size: 14px; font-weight: 700; transition: background .15s, color .15s, box-shadow .15s; }
+  .lx-disc-seg-btn.active { background: var(--lx-surface); color: var(--lx-accent); box-shadow: var(--lx-shadow-1); }
+  .lx-disc-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .lx-disc-chip { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--lx-border); background: transparent; color: var(--lx-muted); font-size: 12.5px; font-weight: 600; }
+  .lx-disc-chip.active { background: var(--lx-accent-container); color: var(--lx-on-accent-container); border-color: var(--lx-accent); }
+  .lx-disc-search { display: flex; gap: 8px; }
+  .lx-disc-search .lx-search { min-height: 44px; }
+  .lx-disc-search .lx-btn { min-height: 44px; flex-shrink: 0; }
+  .lx-disc-sortrow { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; color: var(--lx-muted); }
+  .lx-disc-sortrow .lx-select { min-height: 36px; }
+  .lx-disc-hint { font-size: 12px; color: var(--lx-muted); margin-top: 10px; line-height: 1.5; }
+  .lx-disc-status { font-size: 12.5px; color: var(--lx-muted); margin-top: 12px; display: none; }
+  .lx-disc-status.show { display: block; }
+  .lx-disc-status.error { color: var(--lx-error); }
+  .lx-disc-list { display: flex; flex-direction: column; margin-top: 6px; }
+  .lx-disc-row { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--lx-border); min-height: 62px; }
+  .lx-disc-row:last-child { border-bottom: none; }
+  .lx-disc-cover { width: 44px; height: 44px; border-radius: 10px; background: var(--lx-surface-2); flex-shrink: 0; object-fit: cover; }
+  .lx-disc-main { flex: 1; min-width: 0; }
+  .lx-disc-title { font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lx-disc-meta { font-size: 12px; color: var(--lx-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .lx-disc-row .lx-btn-small { min-height: 40px; flex-shrink: 0; }
+  .lx-disc-bar { display: none; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .lx-disc-bar.show { display: flex; }
+  .lx-disc-bar .lx-btn { flex: 1; min-width: 130px; min-height: 44px; }
+  .lx-disc-detail-panel { width: min(680px, 100%); max-height: 88vh; display: flex; flex-direction: column; }
+  .lx-disc-detail-list { overflow-y: auto; min-height: 0; }
+  .lx-disc-detail-actions { flex-wrap: wrap; }
+  .lx-disc-detail-actions .lx-btn { flex: 1; min-width: 110px; }
+  .lx-disc-detail-head .lx-disc-main { flex: 1; }
+  .lx-disc-now { display: none; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--lx-accent-container); color: var(--lx-on-accent-container); font-size: 12.5px; font-weight: 600; }
+  .lx-disc-now.show { display: flex; }
+  .lx-disc-now span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
   /* ===== 底部 ===== */
   .lx-foot { text-align: center; color: var(--lx-muted); font-size: 11px; padding: 8px 0 18px; line-height: 1.7; }
   .lx-foot a { color: var(--lx-muted); }
@@ -445,7 +484,7 @@
 <body>
 <div class="lx-app">
 
-  <!-- ===== 顶部：居中品牌 + 三个主菜单按钮 ===== -->
+  <!-- ===== 顶部：居中品牌 + 四个主菜单按钮 ===== -->
   <header class="lx-header">
     <div class="lx-header-inner">
       <div class="lx-brand">
@@ -454,11 +493,15 @@
         </span>
         <div>
           <div class="lx-brand-name">落雪音源 <span class="lx-brand-ver">融合版</span></div>
-          <div class="lx-brand-sub">爬取 · 检测评分 · 自动导入</div>
+          <div class="lx-brand-sub">发现 · 爬取 · 检测评分 · 自动导入</div>
         </div>
       </div>
       <nav class="lx-nav" role="tablist" aria-label="功能导航">
-        <button type="button" class="lx-nav-btn active" data-view="library" role="tab" aria-selected="true">
+        <button type="button" class="lx-nav-btn active" data-view="discover" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>发现</span>
+        </button>
+        <button type="button" class="lx-nav-btn" data-view="library" role="tab" aria-selected="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
           <span>音源管理</span>
         </button>
@@ -475,8 +518,41 @@
   </header>
 
   <main class="lx-main">
+    <!-- ============ 发现 ============ -->
+    <section class="lx-view active" id="pane-discover">
+      <section class="lx-card">
+        <div class="lx-disc-seg" role="tablist" aria-label="搜索类型">
+          <button type="button" class="lx-disc-seg-btn active" id="discModeSong" role="tab" aria-selected="true">搜歌曲</button>
+          <button type="button" class="lx-disc-seg-btn" id="discModeArtist" role="tab" aria-selected="false">搜歌手</button>
+          <button type="button" class="lx-disc-seg-btn" id="discModeList" role="tab" aria-selected="false">搜歌单</button>
+        </div>
+        <div class="lx-disc-chips" id="discChips" aria-label="平台"></div>
+        <div class="lx-disc-search">
+          <label class="lx-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="discKw" type="search" placeholder="输入歌名 / 歌手 / 歌单名" autocomplete="off" enterkeyhint="search">
+          </label>
+          <button id="discBtnSearch" class="lx-btn lx-btn-primary" type="button">搜索</button>
+        </div>
+        <div class="lx-disc-sortrow"><label for="discSort">本页排序</label><select id="discSort" class="lx-select"></select><button id="discBtnSelectAll" class="lx-btn lx-btn-tonal lx-btn-small" type="button">全选</button><button id="discBtnBatch" class="lx-btn lx-btn-primary lx-btn-small" type="button">批量加入歌单</button></div>
+        <div class="lx-disc-hint" id="discHint">搜歌曲可直接播放或加入歌单；搜歌单可整单导入到你的歌单。</div>
+        <div class="lx-disc-now" id="discNow">
+          <span id="discNowText"></span>
+          <button id="discBtnStop" class="lx-btn lx-btn-tonal lx-btn-small" type="button">停止</button>
+        </div>
+        <audio id="discAudio" preload="none"></audio>
+        <div class="lx-disc-status" id="discStatus"></div>
+        <div class="lx-disc-list" id="discResults"></div>
+        <div class="lx-disc-bar show" id="discBar">
+          <button id="discBtnPrev" class="lx-btn lx-btn-tonal" type="button">上一页</button>
+          <span id="discPageInfo" class="lx-disc-pageinfo">第 1 页</span>
+          <button id="discBtnNext" class="lx-btn lx-btn-tonal" type="button">下一页</button>
+        </div>
+      </section>
+    </section>
+
     <!-- ============ 音源管理 ============ -->
-    <section class="lx-view active" id="pane-library">
+    <section class="lx-view" id="pane-library">
       <div class="lx-overview">
         <div class="lx-stat">
           <div class="lx-stat-num" id="stTotal">—</div>
@@ -888,7 +964,7 @@
     </section>
 
     <footer class="lx-foot">
-      <div class="foot-line">v1.0.0 · 作者 zlyon</div>
+      <div class="foot-line">v1.0.1</div>
       <div><a href="https://github.com/zlyon/lx-hunter" target="_blank" rel="noopener">关于 · GitHub 仓库</a></div>
     </footer>
   </main>
@@ -928,10 +1004,60 @@
     </div>
   </div>
 
+  <!-- ===== 歌单详情弹窗 ===== -->
+  <div class="lx-modal" id="discDetail" hidden>
+    <div class="lx-modal-backdrop" id="discDetailBackdrop"></div>
+    <div class="lx-modal-panel lx-disc-detail-panel" role="dialog" aria-modal="true" aria-labelledby="discDetailTitle">
+      <div class="lx-modal-head">
+        <div class="lx-disc-main">
+          <div class="lx-card-title" id="discDetailTitle">歌单</div>
+          <div class="lx-disc-meta" id="discDetailMeta"></div>
+        </div>
+        <button class="lx-icon-btn" id="discBtnBack" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="lx-disc-list lx-disc-detail-list" id="discDetailList"></div>
+      <div class="lx-modal-actions lx-disc-detail-actions">
+        <button id="discBtnDetailSelectAll" class="lx-btn lx-btn-tonal" type="button">全选</button>
+        <button id="discBtnImportSel" class="lx-btn lx-btn-tonal" type="button">导入已选</button>
+        <button id="discBtnImportAll" class="lx-btn lx-btn-primary" type="button">导入整单</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 导入到歌单弹窗 ===== -->
+  <div class="lx-modal" id="discImportModal" hidden>
+    <div class="lx-modal-backdrop" id="discImportBackdrop"></div>
+    <div class="lx-modal-panel" role="dialog" aria-modal="true" aria-labelledby="discImportTitle">
+      <div class="lx-modal-head">
+        <div class="lx-card-title" id="discImportTitle">加入歌单</div>
+        <button class="lx-icon-btn" id="discImportClose" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="lx-modal-body">
+        <div class="lx-modal-meta" id="discImportMeta"></div>
+        <label class="lx-field-vert">
+          <span>目标歌单</span>
+          <select id="discImportPlaylist" class="lx-select"></select>
+        </label>
+        <label class="lx-field-vert" id="discImportNewRow" hidden>
+          <span>新歌单名称</span>
+          <input id="discImportNewName" class="lx-input" type="text" maxlength="80" autocomplete="off">
+        </label>
+      </div>
+      <div class="lx-modal-actions">
+        <button id="discImportCancel" class="lx-btn lx-btn-ghost" type="button">取消</button>
+        <button id="discImportConfirm" class="lx-btn lx-btn-primary" type="button">确认导入</button>
+      </div>
+    </div>
+  </div>
+
   <div class="lx-toast" id="toast" hidden></div>
 </div>
 
 <!-- 静态资源必须走 static/ 子路径（宿主公开路由 /api/v1/jsplugin/<id>/static/*，免鉴权）； -->
-<script src="static/app.js?v=2.0.0"></script>
+<script src="static/app.js?v=1.0.1"></script>
 </body>
 </html>

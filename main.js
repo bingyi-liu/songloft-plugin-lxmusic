@@ -1,4 +1,4 @@
-/* 落雪音源（融合版）v1.0.0 — GPL-3.0-or-later
+/* 落雪音源（融合版）v1.0.1 — GPL-3.0-or-later
  * 音源猎手部分基于 zlyon/lx-hunter v1.4.22 (GPL-3.0-or-later)
  * 平台元数据部分移植自 bingyi-liu/lx-music-mobile (Apache-2.0)
  */
@@ -18761,7 +18761,7 @@ ${lrclist ? lrclist.map((l) => `[${l.time}]${l.text}
     //   })
     //   return requestObj
     // },
-    getLyric(musicInfo, isGetLyricx = true) {
+    getLyricLegacy(musicInfo, isGetLyricx = true) {
       const requestObj = httpFetch(`http://mlyric.kuwo.cn/mobi.s?f=web&type=lyric&lrcx=${isGetLyricx ? 1 : 0}&rid=${musicInfo.songmid}&encode=utf8`, {
         cache: false,
         binary: true
@@ -18785,6 +18785,36 @@ ${lrclist ? lrclist.map((l) => `[${l.time}]${l.text}
         if (!existTimeExp.test(lrcInfo.lyric)) return Promise.reject(new Error("Get lyric failed"));
         return lrcInfo;
       });
+      return requestObj;
+    },
+    getLyric(musicInfo, isGetLyricx = true) {
+      const requestObj = httpFetch(`https://kuwo.cn/openapi/v1/www/lyric/getlyric?musicId=${musicInfo.songmid}`);
+      requestObj.promise = requestObj.promise.then(({ statusCode, body }) => {
+        const lrclist = body && body.data && body.data.lrclist;
+        if (statusCode != 200 || !lrclist || !lrclist.length) return Promise.reject(new Error("Get lyric failed"));
+        const arr = lrclist.map((l) => {
+          const t = parseFloat(l.time) || 0;
+          const m = parseInt(t / 60);
+          const sec = (t % 60).toFixed(2);
+          return {
+            time: (m < 10 ? "0" + m : m) + ":" + (sec < 10 ? "0" + sec : sec),
+            text: l.lineLyric || ""
+          };
+        });
+        let lrcInfo;
+        try {
+          const sorted = this.sortLrcArr(arr);
+          lrcInfo = {
+            lyric: decodeName(this.transformLrc([], sorted.lrc)),
+            tlyric: sorted.lrcT.length ? decodeName(this.transformLrc([], sorted.lrcT)) : "",
+            lxlyric: ""
+          };
+        } catch {
+          return Promise.reject(new Error("Get lyric failed"));
+        }
+        if (!existTimeExp.test(lrcInfo.lyric)) return Promise.reject(new Error("Get lyric failed"));
+        return lrcInfo;
+      }).catch(() => this.getLyricLegacy(musicInfo, isGetLyricx).promise);
       return requestObj;
     }
   };
@@ -21859,11 +21889,30 @@ function lxSwitchTimeoutMs(settings) {
   return Math.max(1, Math.min(30, sec)) * 1000
 }
 
+function lxNormalizeScriptContent(code) {
+  // 旧插件把脚本存成 JSON 字符串（带字面 \n 转义），迁移导入后 content
+  // 是双层编码的文本，直接执行是语法错误、永远不会 inited。还原一层。
+  var text = String(code || '')
+  var trimmed = text.trim()
+  if (trimmed.charAt(0) === '"' && trimmed.indexOf('\\n') >= 0) {
+    try {
+      var parsed = JSON.parse(trimmed)
+      if (typeof parsed === 'string' && parsed.length > 50) return parsed
+    } catch (e) { }
+  }
+  return text
+}
 function lxLoadState() {
   return songloft.storage.get(LX_STORAGE_SOURCES).then(function (raw) {
     try {
       var arr = raw ? JSON.parse(raw) : []
       lxState.sources = Array.isArray(arr) ? arr : []
+      var fixed = false
+      lxState.sources.forEach(function (src) {
+        var normalized = lxNormalizeScriptContent(src && src.content)
+        if (normalized !== (src && src.content)) { src.content = normalized; fixed = true }
+      })
+      if (fixed) lxSaveSourcesSoon()
     } catch (e) { lxState.sources = [] }
     return songloft.storage.get(LX_STORAGE_SETTINGS)
   }).then(function (raw) {
@@ -22016,7 +22065,7 @@ function lxImportSourceFromUrl(url, meta) {
       return r.text()
     })
   }).then(function (code) {
-    code = String(code || '')
+    code = lxNormalizeScriptContent(String(code || ''))
     if (!code.trim()) throw new Error('音源脚本为空')
     var extracted = lxExtractMeta(code)
     var filename = lxFilenameFromUrl(url, 'src')
@@ -22381,6 +22430,52 @@ function lxPlatform(platform) {
   var sdk = lxSdkPlatforms()
   return sdk[platform] || null
 }
+function lxCoverFromAlbumId(platform, item) {
+  if (!item) return ''
+  var albumId = lxStr(item.albumId || item.album_id || (item.album && item.album.mid))
+  if (platform === 'tx' && albumId && albumId !== '空') {
+    return 'https://y.gtimg.cn/music/photo_new/T002R500x500M000' + albumId + '.jpg'
+  }
+  return ''
+}
+async function lxEnrichCovers(platform, list, budgetMs) {
+  var p = lxPlatform(platform)
+  var pending = (list || []).filter(function (it) { return it && !lxStr(it.img) })
+  var enrichOne = async function (it) {
+    var constructed = lxCoverFromAlbumId(platform, it)
+    if (constructed) { it.img = constructed; return }
+    try {
+      var pic = ''
+      if (platform === 'kw' && it.songmid) {
+        var kr = await lxTimeout(fetch('https://artistpicserver.kuwo.cn/pic.web?corp=kuwo&type=rid_pic&pictype=500&size=500&rid=' + encodeURIComponent(it.songmid)), 3500, 'kw 封面')
+        pic = (await kr.text()).trim()
+      } else if (platform === 'wy' && it.songmid) {
+        var wj = await lxTimeout(lxWyFetchJson('https://music.163.com/api/song/detail?ids=' + encodeURIComponent(JSON.stringify([Number(it.songmid) || it.songmid]))), 3500, 'wy 封面')
+        pic = lxStr(wj && wj.songs && wj.songs[0] && wj.songs[0].al && wj.songs[0].al.picUrl)
+      } else if (p && typeof p.getPic === 'function') {
+        pic = await lxTimeout(p.getPic(it), 3500, platform + ' 封面')
+      }
+      if (typeof pic === 'string' && /^https?:\/\//i.test(pic)) it.img = pic
+    } catch (e) { }
+    if (!it.img && platform !== 'tx') {
+      // 本平台拿不到封面时，用 QQ 搜索同名同歌手专辑图兜底刮削
+      try {
+        var q = lxStr(it.name || it.title) + ' ' + lxStr(it.singer || it.artist)
+        var txr = await lxTimeout(lxPlatform('tx').musicSearch.search(q.trim(), 1, 5), 3500, 'tx 封面兜底')
+        var hit = ((txr && txr.list) || []).filter(function (x) { return x.img })[0]
+        if (hit) it.img = hit.img
+      } catch (e) { }
+    }
+  }
+  // 分批并发补全（每批 8 首）；带 budgetMs 时超预算即停（大歌单详情先返回，
+  // 其余封面由前端分批调 /api/covers 渐进补齐），无预算时全量补（搜索/导入）
+  var deadline = budgetMs ? Date.now() + budgetMs : 0
+  for (var bi = 0; bi < pending.length; bi += 8) {
+    if (deadline && Date.now() >= deadline) break
+    await Promise.all(pending.slice(bi, bi + 8).map(enrichOne))
+  }
+  return list
+}
 async function lxPlatformSearch(platform, keyword, page, limit, timeoutMs) {
   var p = lxPlatform(platform)
   if (!p || !p.musicSearch || !keyword) return { list: [], total: 0, limit: limit || 30, page: page || 1, source: platform }
@@ -22389,6 +22484,7 @@ async function lxPlatformSearch(platform, keyword, page, limit, timeoutMs) {
   if (!r) return { list: [], total: 0, limit: limit || 30, page: page || 1, source: platform }
   var list = Array.isArray(r.list) ? r.list : []
   for (var i = 0; i < list.length; i++) if (!list[i].source) list[i].source = platform
+  await lxEnrichCovers(platform, list)
   return {
     list: list,
     total: lxNum(r.total) || list.length,
@@ -22543,6 +22639,7 @@ async function lxPlatformSonglistDetail(platform, id, page) {
   var r = await lxTimeout(p.songList.getListDetail(id, page || 1), 12000, platform + ' 歌单详情')
   var list = Array.isArray(r) ? r : (r && Array.isArray(r.list) ? r.list : [])
   for (var j = 0; j < list.length; j++) if (!list[j].source) list[j].source = platform
+  await lxEnrichCovers(platform, list.slice(0, 24), 6000)
   var info = (r && r.info) || {}
   return { info: info, list: list, total: lxNum(r && r.total) || list.length, limit: lxNum(r && r.limit) || list.length, page: lxNum(r && r.page) || (page || 1), source: platform }
 }
@@ -22682,43 +22779,69 @@ async function lxResolveWithSources(platform, songInfo, requestedQuality, timeou
   sources.sort(function (a, b) { return lxCompareSourcesForPlatform(a, b, platform) })
   if (!sources.length) throw new Error('没有可用音源（' + platform + '）')
   var fallbackQualities = lxQualityFallbacks(requestedQuality)
-  var lastError = null
-  var budget = Math.max(500, lxNum(timeoutMs) || 12000)
+  var budget = Math.max(500, lxNum(timeoutMs) || 20000)
   var deadline = Date.now() + budget
-  for (var i = 0; i < sources.length; i++) {
-    if (Date.now() >= deadline) { lastError = new Error('当前平台取链超时'); break }
-    var source = sources[i]
+  // 音源脚本冷启动初始化常需数秒（联网取 key 等），串行试源会把预算耗在
+  // 第一个源上；改为前 N 个源并行竞速，先成功者胜，质量在源内降级重试。
+  var racers = sources.slice(0, 5)
+  var attempt = async function (source) {
     var sourceStartedAt = Date.now()
     var declaredQ = (source.declaredQualitys && source.declaredQualitys[platform]) || []
     var qualities = declaredQ.length ? fallbackQualities.filter(function (q) { return declaredQ.indexOf(q) >= 0 }) : fallbackQualities
     if (!qualities.length) qualities = fallbackQualities
-    var sourceFailed = false
+    var lastError = null
     for (var q = 0; q < qualities.length; q++) {
       var remaining = deadline - Date.now()
-      if (remaining <= 300) { lastError = new Error('当前平台取链超时'); break }
+      if (remaining <= 300) break
       var quality = qualities[q]
       try {
         var musicInfo = Object.assign({}, songInfo)
         if (!musicInfo.source) musicInfo.source = platform
         var result = await lxDispatchSourceAction(source, {
           source: platform, action: 'musicUrl', info: { type: quality, musicInfo: musicInfo }
-        }, Math.min(remaining, 18000))
+        }, Math.min(remaining, 20000))
         var url = ''
         if (typeof result === 'string') url = result.trim()
         else if (result && typeof result === 'object' && typeof result.url === 'string') url = result.url.trim()
         if (!/^https?:\/\//i.test(url)) throw new Error('返回链接无效')
+        // 探活：有些源返回的链上游已死（宿主拉取超时 502），先验再接受
+        try {
+          var probe = await lxTimeout(fetch(url, { headers: { Range: 'bytes=0-1023', 'User-Agent': UA } }), 5000, '链接探活')
+          var ctype = ''
+          try { ctype = String(probe.headers && probe.headers.get ? probe.headers.get('content-type') || '' : '') } catch (e2) { }
+          if (!probe.ok && probe.status !== 206) throw new Error('链接探活 HTTP ' + probe.status)
+          if (ctype && !/audio|octet-stream|mpeg|mp4|flac/i.test(ctype)) throw new Error('链接探活类型异常 ' + ctype)
+        } catch (e) {
+          if (/探活/.test(String(e && e.message || e))) throw e
+          throw new Error('链接探活失败: ' + String(e && e.message || e))
+        }
         lxUpdateHealth(source, platform, true, '', Date.now() - sourceStartedAt)
         lxAddLog('取链成功 source=' + source.name + ' platform=' + platform + ' quality=' + quality)
         return { url: url, quality: quality, source: source }
       } catch (e) {
         lastError = e
-        sourceFailed = true
         lxAddLog('取链失败 source=' + source.name + ' platform=' + platform + ' quality=' + quality + ': ' + String(e && e.message || e))
+        if (/未调用 lx\.send\(inited\)|无响应/.test(String(e && e.message || e))) break
       }
     }
-    if (sourceFailed) lxUpdateHealth(source, platform, false, lastError && lastError.message, Date.now() - sourceStartedAt)
+    lxUpdateHealth(source, platform, false, lastError && lastError.message, Date.now() - sourceStartedAt)
+    throw lastError || new Error('取链失败')
   }
-  throw lastError || new Error('所有音源均取链失败')
+  return await new Promise(function (resolve, reject) {
+    var pending = racers.length, lastError = null, done = false
+    var timer = setTimeout(function () {
+      if (!done) { done = true; reject(new Error('当前平台取链超时')) }
+    }, budget)
+    racers.forEach(function (source) {
+      attempt(source).then(function (r) {
+        if (done) return
+        done = true; clearTimeout(timer); resolve(r)
+      }).catch(function (e) {
+        lastError = e
+        if (--pending <= 0 && !done) { done = true; clearTimeout(timer); reject(lastError || new Error('所有音源均取链失败')) }
+      })
+    })
+  })
 }
 function lxPickBestSong(items, title, singer, duration) {
   var wantTitle = lxNormalizeTitle(title)
@@ -22826,7 +22949,7 @@ async function lxHandleMusicURL(body) {
     ? String(body.quality)
     : (purpose === 'download' ? settings.downloadQuality : settings.playQuality)
   quality = LX_QUALITIES.indexOf(quality) >= 0 ? quality : '320k'
-  var switchTimeoutMs = lxSwitchTimeoutMs(settings)
+  var switchTimeoutMs = Math.max(lxSwitchTimeoutMs(settings), 20000)
   try {
     var r = await lxResolveWithSources(input.platform, input.songInfo, quality, switchTimeoutMs)
     return { url: r.url, quality: r.quality }
@@ -22862,11 +22985,11 @@ router.post('/api/search', lxWrapAsync(async function (req) {
   // 宿主 SourceResolver 跨插件搜索（无 source_id/type）
   if (body.source_id === undefined && body.type === undefined && body.page_size !== undefined) {
     var keyword = String(body.keyword || '').trim()
-    var limit = Math.max(1, Math.min(20, lxNum(body.page_size) || 10))
+    var limit = Math.max(1, Math.min(100, lxNum(body.page_size) || 10))
     if (!keyword) return jsonResp({ results: [] })
     var platforms = LX_PLATFORMS.concat()
     var groups = await Promise.all(platforms.map(function (p) {
-      return lxPlatformSearch(p, keyword, 1, Math.min(limit, 6)).then(function (r) { return r.list || [] }).catch(function () { return [] })
+      return lxPlatformSearch(p, keyword, 1, Math.max(6, Math.ceil(limit / platforms.length) + 2)).then(function (r) { return r.list || [] }).catch(function () { return [] })
     }))
     var results = []
     for (var i = 0; i < groups.length; i++) {
@@ -22964,8 +23087,26 @@ router.get('/api/songlist/list', lxWrapAsync(async function (req) {
 }))
 router.get('/api/songlist/search', lxWrapAsync(async function (req) {
   var q = lxQueryParams(req)
+  var page = lxNum(q.page) || 1
+  if (q.source_id === 'all') {
+    var groups = await Promise.all(LX_PLATFORMS.map(function (p) {
+      return lxPlatformSonglistSearch(p, q.keyword || '', page)
+        .then(function (r) { return (r.list || []).map(function (it) { it.source = it.source || p; return it }) })
+        .catch(function () { return [] })
+    }))
+    var merged = []
+    groups.forEach(function (g) { merged = merged.concat(g) })
+    var pc = function (v) {
+      var n = parseFloat(String(v || '').replace(/[^0-9.]/g, '')) || 0
+      if (/亿/.test(v)) return n * 1e8
+      if (/万/.test(v)) return n * 1e4
+      return n
+    }
+    merged.sort(function (x, y) { return pc(y.play_count) - pc(x.play_count) })
+    return jsonResp(lxEnvelope({ list: merged.slice(0, 20), total: merged.length, page: page, limit: 20, source: 'all' }))
+  }
   var platform = lxPlatformName(q.source_id || 'tx')
-  return jsonResp(lxEnvelope(await lxPlatformSonglistSearch(platform, q.keyword || '', lxNum(q.page) || 1)))
+  return jsonResp(lxEnvelope(await lxPlatformSonglistSearch(platform, q.keyword || '', page)))
 }))
 router.get('/api/songlist/detail', lxWrapAsync(async function (req) {
   var q = lxQueryParams(req)
@@ -22973,6 +23114,15 @@ router.get('/api/songlist/detail', lxWrapAsync(async function (req) {
   var detail = await lxPlatformSonglistDetail(platform, q.id || '', lxNum(q.page) || 1)
   detail.info = Object.assign({ id: String(q.id || ''), name: '歌单', source: platform }, detail.info || {})
   return jsonResp(lxEnvelope(detail))
+}))
+router.post('/api/covers', lxWrapAsync(async function (req) {
+  var body = lxParseBody(req)
+  var platform = lxPlatformName(body.platform || body.source_id || '')
+  var items = (Array.isArray(body.items) ? body.items : []).slice(0, 48).map(function (it) {
+    return { name: lxStr(it && (it.name || it.title)), singer: lxStr(it && (it.singer || it.artist)), songmid: lxStr(it && it.songmid), albumId: lxStr(it && (it.albumId || it.album_id)), hash: lxStr(it && it.hash), img: '' }
+  })
+  await lxEnrichCovers(platform, items)
+  return jsonResp(lxEnvelope({ imgs: items.map(function (it) { return it.img || '' }) }))
 }))
 router.get('/api/leaderboard/boards', lxWrapAsync(async function (req) {
   var q = lxQueryParams(req)
@@ -22992,6 +23142,120 @@ router.post('/api/music/url', lxWrapAsync(async function (req) {
   } catch (e) {
     return jsonResp({ error: String(e && e.message || e) }, 502)
   }
+}))
+
+// ============ 导入歌曲 / 歌单列表（发现页与旧契约兼容） ============
+// 宿主 SDK：songloft.songs.create(inputs, {probeMetadata}) 批量建 remote 歌
+// （自动关联本插件、按 plugin_entry_path+dedup_key 去重 upsert，需 songs.write）；
+// songloft.playlists.list/create/addSongs（需 playlists.read/write），
+// addSongs 返回 {added, skipped}，已在歌单内的计入 skipped。
+function lxImportInput(item, body) {
+  if (!item || typeof item !== 'object') return null
+  var platform = lxPlatformName(item.source || item.platform || item.source_id || (body && body.source_id) || '')
+  if (LX_PLATFORMS.indexOf(platform) < 0) return null
+  var title = lxStr(item.name || item.title).trim()
+  if (!title) return null
+  var settings = lxState.settings || lxDefaultSettings()
+  var quality = LX_QUALITIES.indexOf(String(item.quality || '')) >= 0 ? String(item.quality) : settings.playQuality
+  var songInfo = Object.assign({}, item)
+  delete songInfo.quality
+  if (!songInfo.source) songInfo.source = platform
+  return {
+    title: title,
+    artist: lxStr(item.singer || item.artist),
+    album: lxStr(item.albumName || item.album),
+    coverUrl: lxSongCover(item) || lxCoverFromAlbumId(platform, item),
+    duration: lxSongDuration(item),
+    sourceData: JSON.stringify(lxSourceDataFor(platform, quality, songInfo)),
+    // 与旧洛雪插件存量歌一致的去重键格式（平台:歌曲ID），避免重复建歌
+    dedupKey: lxStr(item.dedup_key) || (platform + ':' + lxSongKey(item))
+  }
+}
+async function lxHandleSongsImport(body) {
+  await lxReady()
+  var songs = body && Array.isArray(body.songs) ? body.songs : []
+  if (!songs.length) throw new Error('缺少 songs')
+  if (songs.length > 500) throw new Error('单次导入上限 500 首，请分批导入')
+  if (!songloft.songs || typeof songloft.songs.create !== 'function' ||
+      !songloft.playlists || typeof songloft.playlists.addSongs !== 'function') {
+    throw new Error('宿主不支持歌曲导入（需 songs.write / playlists.write 权限与较新宿主版本）')
+  }
+  var inputs = [], seen = {}, skipped = 0, failed = 0
+  for (var i = 0; i < songs.length; i++) {
+    var input = lxImportInput(songs[i], body)
+    if (!input) { failed++; continue }
+    if (seen[input.dedupKey]) { skipped++; continue }
+    seen[input.dedupKey] = true
+    inputs.push(input)
+  }
+  // 导入前补刮削封面（搜索结果可能无 img，按平台分组并行补）
+  var byPlatform = {}
+  inputs.forEach(function (inp, idx) {
+    if (inp.coverUrl) return
+    var sd = {}
+    try { sd = JSON.parse(inp.sourceData) } catch (e) { }
+    var plat = sd.platform || ''
+    if (!byPlatform[plat]) byPlatform[plat] = []
+    byPlatform[plat].push({ inp: inp, item: sd.songInfo || {}, idx: idx })
+  })
+  await Promise.all(Object.keys(byPlatform).map(async function (plat) {
+    var group = byPlatform[plat]
+    await lxEnrichCovers(plat, group.map(function (g) { return g.item }))
+    group.forEach(function (g) { if (g.item.img) g.inp.coverUrl = g.item.img })
+  }))
+  var created = inputs.length ? await songloft.songs.create(inputs, { probeMetadata: false }) : []
+  var songIds = (Array.isArray(created) ? created : []).map(function (s) { return lxNum(s && s.id) }).filter(function (id) { return id > 0 })
+  failed += Math.max(0, inputs.length - songIds.length)
+  var playlistId = lxNum(body.playlist_id || body.playlistId)
+  var newName = lxStr(body.new_playlist_name || body.newPlaylistName).trim()
+  if (!playlistId && newName) {
+    try {
+      var pl = await songloft.playlists.create({ name: newName, type: 'normal' })
+      playlistId = lxNum(pl && pl.id)
+    } catch (e) {
+      // 同名歌单已存在时复用它，而不是让整批导入失败
+      var existing = await songloft.playlists.list()
+      var hit = (Array.isArray(existing) ? existing : []).filter(function (p) { return p && lxStr(p.name) === newName })[0]
+      playlistId = lxNum(hit && hit.id)
+      if (!playlistId) throw e
+    }
+    if (!playlistId) throw new Error('新建歌单失败')
+  }
+  var success = songIds.length
+  if (playlistId && songIds.length) {
+    var r = await songloft.playlists.addSongs(playlistId, songIds)
+    success = lxNum(r && r.added)
+    skipped += lxNum(r && r.skipped)
+  }
+  lxAddLog('导入歌曲: total=' + songs.length + ' success=' + success + ' skipped=' + skipped + ' failed=' + failed + ' playlist_id=' + (playlistId || '-'))
+  return {
+    success: success,
+    total: songs.length,
+    skipped: skipped,
+    failed: failed,
+    playlist_id: playlistId || null,
+    song_ids: songIds
+  }
+}
+router.post('/api/songs/import', lxWrapAsync(async function (req) {
+  var body = lxParseBody(req)
+  try {
+    var result = await lxHandleSongsImport(body)
+    return jsonResp(lxEnvelope(result))
+  } catch (e) {
+    var msg = String(e && e.message || e)
+    return jsonResp({ code: 400, msg: msg, data: null, error: msg }, 400)
+  }
+}))
+router.get('/api/playlists', lxWrapAsync(async function () {
+  if (!songloft.playlists || typeof songloft.playlists.list !== 'function') {
+    return jsonResp({ code: 400, msg: '宿主不支持歌单列表（需 playlists.read 权限）', data: null }, 400)
+  }
+  var list = await songloft.playlists.list()
+  var out = (Array.isArray(list) ? list : [])
+    .filter(function (p) { return p && (!p.type || p.type === 'normal') })
+    .map(function (p) { return { id: lxNum(p.id), name: lxStr(p.name), song_count: lxNum(p.song_count) } })
+  return jsonResp(lxEnvelope(out))
 }))
 
 // ============ 源管理 / 日志 API（供音源猎手与 UI 内部调用） ============
@@ -23253,6 +23517,30 @@ router.get('/lyric-search', function (req) {
   var key = [lxNormalizeTitle(title), lxNormalizeName(artist), lxNormalizeName(album), Math.round(duration || 0)].join('|')
   return lxSearchLyricsCached(key, title, artist, album, duration).then(function (payload) {
     if (!payload) return jsonResp({ error: 'no lyrics' }, 404)
+    return jsonResp(payload)
+  }).catch(function (e) {
+    return jsonResp({ error: String(e && e.message || e) }, 404)
+  })
+})
+
+// 旧洛雪插件存量歌的 lyric_remote_url 兼容路由：
+// /api/direct/lyric?source=kw&musicId= / tx&songmid= / wy&musicId= / kg&hash=
+router.get('/api/direct/lyric', function (req) {
+  var q = lxQueryParams(req)
+  var platform = lxPlatformName(q.source || q.source_id || '')
+  var item = {
+    source: platform,
+    songmid: lxStr(q.songmid || q.musicId || q.id || q.hash),
+    musicId: lxStr(q.musicId || q.id),
+    hash: lxStr(q.hash),
+    albumId: lxStr(q.albumId || q.album_id),
+    name: lxStr(q.name || q.title),
+    singer: lxStr(q.singer || q.artist)
+  }
+  if (LX_PLATFORMS.indexOf(platform) < 0 || !item.songmid) {
+    return jsonResp({ error: 'missing source or song id' }, 400)
+  }
+  return lxPlatformLyric(platform, item, 6000).then(function (payload) {
     return jsonResp(payload)
   }).catch(function (e) {
     return jsonResp({ error: String(e && e.message || e) }, 404)
